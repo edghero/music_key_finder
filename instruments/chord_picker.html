@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Identify a chord by notes</title>
+    <style>
+        :root { color-scheme: light dark; }
+        body { margin: 0; font: 1rem/1.45 system-ui, sans-serif; }
+        .picker-results { display: flex; align-items: start; gap: 1rem; justify-content: space-between; max-width: 980px; }
+        .picker-results p { margin: 0 0 0.35rem; }
+        .picker-instructions { margin: 0 0 0.75rem; }
+        #clear-notes {
+            background: Canvas;
+            border: 1px solid GrayText;
+            border-radius: 0.5rem;
+            color: CanvasText;
+            cursor: pointer;
+            flex-shrink: 0;
+            font: inherit;
+            padding: 0.35rem 0.75rem;
+        }
+        #clear-notes:disabled { cursor: default; opacity: 0.55; }
+        .piano, .fretboard { box-sizing: border-box; }
+        .piano-wrapper { overflow-x: auto; }
+        .piano { min-width: 36rem; }
+        button[data-note] { appearance: none; cursor: pointer; font-family: inherit; padding-inline: 0; }
+        button[data-note]:focus-visible { outline: 3px solid #2563eb; outline-offset: -3px; z-index: 3; }
+        button.piano-key { border: 0; }
+        button.white-key { border-right: 1px solid #d7dce2; }
+        button.black-key span { font-size: clamp(0.6rem, 2.6vw, 0.82rem); }
+        button.fret-cell { background: transparent; border-top: 0; border-bottom: 0; border-right: 0; }
+        button.fret-cell:last-child { border-right: 2px solid #c9a227; }
+        button.open-fret { background: #e2e8f0; }
+        button.fret-cell .note-dot {
+            background: #f1f5f9;
+            box-shadow: none;
+            color: #334155;
+            display: inline-flex;
+            min-width: 1.2rem;
+            height: 1.2rem;
+            line-height: 1.2rem;
+        }
+        button.fret-cell.highlighted .note-dot { background: #f59e0b; color: #111827; }
+    </style>
+</head>
+<body>
+    <p class="picker-instructions">Select at least three different notes on the keyboard, fretboard, or both. The same note is highlighted on both instruments.</p>
+    <div class="picker-results">
+        <div role="status">
+            <p>Selected notes: <strong id="selected-notes">None</strong></p>
+            <p id="chord-matches"></p>
+        </div>
+        <button id="clear-notes" type="button" disabled>Clear notes</button>
+    </div>
+    $keyboard
+    $fretboard
+    <script>
+        const noteNames = $note_names;
+        const chordIndex = $chord_index;
+        const selected = new Set();
+        const noteButtons = document.querySelectorAll("button[data-note]");
+        const selectedNotes = document.getElementById("selected-notes");
+        const chordMatches = document.getElementById("chord-matches");
+        const clearNotes = document.getElementById("clear-notes");
+
+        function updateSelection() {
+            for (const button of noteButtons) {
+                const pressed = selected.has(Number(button.dataset.note));
+                button.classList.toggle("highlighted", pressed);
+                button.setAttribute("aria-pressed", String(pressed));
+            }
+
+            const pitches = [...selected].sort((left, right) => left - right);
+            selectedNotes.textContent = pitches.map(pitch => noteNames[pitch]).join(", ") || "None";
+            clearNotes.disabled = pitches.length === 0;
+
+            const matches = chordIndex[pitches.join(",")];
+            if (pitches.length < 3) {
+                chordMatches.textContent = "";
+            } else if (matches) {
+                const label = matches.length === 1 ? "Chord: " : "Possible chords: ";
+                chordMatches.textContent = label + matches.join(" · ");
+            } else {
+                chordMatches.textContent = "No exact chord match for these notes.";
+            }
+        }
+
+        for (const button of noteButtons) {
+            button.addEventListener("click", () => {
+                const pitch = Number(button.dataset.note);
+                if (!selected.delete(pitch)) {
+                    selected.add(pitch);
+                }
+                updateSelection();
+            });
+        }
+
+        clearNotes.addEventListener("click", () => {
+            selected.clear();
+            updateSelection();
+        });
+    </script>
+</body>
+</html>

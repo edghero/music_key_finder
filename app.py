@@ -2,6 +2,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from lyrics import analyze_lyrics, lyrics_to_dataframe
+from instruments.chord_picker import render_chord_picker_html
 from instruments.guitar import render_fretboard_html
 from instruments.piano import render_keyboard_html
 from theory.borrowed_chords import build_borrowed_chord_rows, build_modal_interchange_rows
@@ -14,6 +15,7 @@ from theory.chords import (
     build_chord_finder_result,
     build_chords,
     build_extended_chord_rows,
+    build_scale_chord_rows,
     get_chord_extension_names,
     get_chord_quality_names,
     get_chord_root,
@@ -58,21 +60,6 @@ def get_mode_data(mode):
     if mode == "major":
         return MAJOR_PATTERN, MAJOR_CHORDS, MAJOR_ROMAN, MAJOR_PROGRESSIONS
     return MINOR_PATTERN, MINOR_CHORDS, MINOR_ROMAN, MINOR_PROGRESSIONS
-
-
-def build_diatonic_chord_rows(romans, scale, chords):
-    rows = []
-
-    for roman, note, chord in zip(romans, scale, chords):
-        rows.append(
-            {
-                "Roman": roman,
-                "Scale Tone": note,
-                "Chord": chord,
-            }
-        )
-
-    return rows
 
 
 def build_secondary_dominant_rows(scale, root):
@@ -168,6 +155,40 @@ def show_key_summary(root, mode, scale, chords, relative_key):
     st.info(format_sequence(scale))
 
 
+def sync_scale_selection():
+    st.session_state.scale_root = st.session_state.key_root
+    st.session_state.scale_mode = "Major" if st.session_state.key_mode == "major" else "Natural Minor"
+
+
+def render_chord_builder(root):
+    finder_col_1, finder_col_2, finder_col_3 = st.columns(3)
+    with finder_col_1:
+        chord_root = st.selectbox("Root", ROOT_OPTIONS, index=ROOT_OPTIONS.index(root))
+    with finder_col_2:
+        chord_quality = st.selectbox("Mode", get_chord_quality_names())
+    with finder_col_3:
+        chord_extension = st.selectbox("Extended / Altered", get_chord_extension_names())
+
+    chord_result = build_chord_finder_result(chord_root, chord_quality, chord_extension)
+    st.subheader(chord_result["symbol"])
+    st.dataframe(chord_result["rows"], width="stretch", hide_index=True)
+    st.markdown(
+        render_keyboard_html(chord_result["tones"], title=f"Keyboard: {chord_result['symbol']}"),
+        unsafe_allow_html=True,
+    )
+    chord_fretboard_labels = st.toggle("Show chord degrees on fretboard", key="chord_fretboard_degrees")
+    components.html(
+        render_fretboard_html(
+            chord_result["tones"],
+            root_note=chord_root,
+            title=f"Guitar Fretboard: {chord_result['symbol']}",
+            note_labels=chord_result["degrees"] if chord_fretboard_labels else chord_result["tones"],
+        ),
+        height=430,
+        scrolling=True,
+    )
+
+
 def main():
     st.set_page_config(page_title="Music Key Finder", page_icon=":musical_score:", layout="wide")
 
@@ -181,9 +202,9 @@ def main():
 
     input_col_1, input_col_2 = st.columns([1, 1])
     with input_col_1:
-        root = st.selectbox("Root note", ROOT_OPTIONS, index=ROOT_OPTIONS.index("C"))
+        root = st.selectbox("Root note", ROOT_OPTIONS, key="key_root", on_change=sync_scale_selection)
     with input_col_2:
-        mode = st.selectbox("Mode", ["major", "minor"])
+        mode = st.selectbox("Mode", ["major", "minor"], key="key_mode", on_change=sync_scale_selection)
 
     pattern, chord_pattern, romans, progressions = get_mode_data(mode)
     scale = build_scale(root, pattern)
@@ -192,9 +213,8 @@ def main():
 
     show_key_summary(root, mode, scale, chords, relative_key)
 
-    chords_tab, scales_tab, chord_finder_tab, progressions_tab, extended_tab, tonicization_tab, modal_tab, borrowed_tab = st.tabs(
+    scales_tab, chord_finder_tab, progressions_tab, extended_tab, tonicization_tab, modal_tab, borrowed_tab = st.tabs(
         [
-            "Scale & Chords",
             "Scales",
             "Chord Finder",
             "Progressions",
@@ -205,31 +225,25 @@ def main():
         ]
     )
 
-    with chords_tab:
-        st.subheader("Scale & Chords")
-        chord_rows = build_diatonic_chord_rows(romans, scale, chords)
-        st.dataframe(
-            chord_rows,
-            width="stretch",
-            hide_index=True,
-        )
-
     with scales_tab:
         st.subheader("Scales")
 
         scale_col_1, scale_col_2 = st.columns(2)
         with scale_col_1:
-            scale_root = st.selectbox("Root", ROOT_OPTIONS, index=ROOT_OPTIONS.index(root), key="scale_root")
+            scale_root = st.selectbox("Root", ROOT_OPTIONS, key="scale_root")
         with scale_col_2:
             scale_mode = st.selectbox("Mode", get_scale_mode_names(), key="scale_mode")
 
         scale_result = build_scale_finder_result(scale_root, scale_mode)
+        scale_chord_rows = build_scale_chord_rows(scale_result["rows"])
         st.subheader(scale_result["name"])
         st.dataframe(
-            scale_result["rows"],
+            scale_chord_rows,
             width="stretch",
             hide_index=True,
         )
+        if any(row["Chord"] == "—" for row in scale_chord_rows):
+            st.caption("A dash marks a scale tone without a complete triad in this scale.")
         st.markdown(
             render_keyboard_html(scale_result["notes"], title=f"Keyboard: {scale_result['name']}"),
             unsafe_allow_html=True,
@@ -248,37 +262,11 @@ def main():
 
     with chord_finder_tab:
         st.subheader("Chord Finder")
-
-        finder_col_1, finder_col_2, finder_col_3 = st.columns(3)
-        with finder_col_1:
-            chord_root = st.selectbox("Root", ROOT_OPTIONS, index=ROOT_OPTIONS.index(root))
-        with finder_col_2:
-            chord_quality = st.selectbox("Mode", get_chord_quality_names())
-        with finder_col_3:
-            chord_extension = st.selectbox("Extended / Altered", get_chord_extension_names())
-
-        chord_result = build_chord_finder_result(chord_root, chord_quality, chord_extension)
-        st.subheader(chord_result["symbol"])
-        st.dataframe(
-            chord_result["rows"],
-            width="stretch",
-            hide_index=True,
-        )
-        st.markdown(
-            render_keyboard_html(chord_result["tones"], title=f"Keyboard: {chord_result['symbol']}"),
-            unsafe_allow_html=True,
-        )
-        chord_fretboard_labels = st.toggle("Show chord degrees on fretboard", key="chord_fretboard_degrees")
-        components.html(
-            render_fretboard_html(
-                chord_result["tones"],
-                root_note=chord_root,
-                title=f"Guitar Fretboard: {chord_result['symbol']}",
-                note_labels=chord_result["degrees"] if chord_fretboard_labels else chord_result["tones"],
-            ),
-            height=430,
-            scrolling=True,
-        )
+        build_tab, identify_tab = st.tabs(["Build a Chord", "Identify by Notes"])
+        with build_tab:
+            render_chord_builder(root)
+        with identify_tab:
+            components.html(render_chord_picker_html(), height=740, scrolling=True)
 
     with progressions_tab:
         st.subheader("Common Progressions")

@@ -21,20 +21,22 @@ BLACK_KEYS = [
 ]
 
 
-def render_keyboard_html(highlight_notes, title="Keyboard", octaves=2):
+def render_keyboard_html(highlight_notes, title="Keyboard", octaves=2, *, selectable=False):
     highlighted_indexes = {get_note_index(note) for note in highlight_notes}
     total_white_keys = len(WHITE_KEYS) * octaves
     white_key_width = 100 / total_white_keys
     black_key_width = white_key_width * 0.62
+    tag = "button" if selectable else "div"
 
     white_keys_html = []
     for octave in range(octaves):
         for note_name, note_index in WHITE_KEYS:
             is_highlighted = note_index in highlighted_indexes
             classes = "piano-key white-key highlighted" if is_highlighted else "piano-key white-key"
-            label = note_name if is_highlighted else ""
+            label = note_name if selectable or is_highlighted else ""
+            attributes = _key_button_attributes(note_name, note_index, is_highlighted) if selectable else ""
             white_keys_html.append(
-                f'<div class="{classes}"><span>{escape(label)}</span></div>'
+                f'<{tag} class="{classes}"{attributes}><span>{escape(label)}</span></{tag}>'
             )
 
     black_keys_html = []
@@ -44,11 +46,12 @@ def render_keyboard_html(highlight_notes, title="Keyboard", octaves=2):
         for note_name, note_index, white_key_position in BLACK_KEYS:
             is_highlighted = note_index in highlighted_indexes
             classes = "piano-key black-key highlighted" if is_highlighted else "piano-key black-key"
-            label = note_name if is_highlighted else ""
+            label = note_name if selectable or is_highlighted else ""
+            attributes = _key_button_attributes(note_name, note_index, is_highlighted) if selectable else ""
             left_percent = (octave_offset + white_key_position + 1) * white_key_width
             black_keys_html.append(
-                f'<div class="{classes}" style="left: {left_percent}%; width: {black_key_width}%">'
-                f"<span>{escape(label)}</span></div>"
+                f'<{tag} class="{classes}" style="left: {left_percent}%; width: {black_key_width}%"{attributes}>'
+                f"<span>{escape(label)}</span></{tag}>"
             )
 
     return f"""
@@ -138,3 +141,8 @@ def render_keyboard_html(highlight_notes, title="Keyboard", octaves=2):
         </div>
     </div>
     """
+
+
+def _key_button_attributes(note_name, note_index, is_highlighted):
+    pressed = str(is_highlighted).lower()
+    return f' type="button" data-note="{note_index}" aria-label="{escape(note_name)}" aria-pressed="{pressed}"'

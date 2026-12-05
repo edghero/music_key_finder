@@ -1,3 +1,6 @@
+from collections import defaultdict
+from itertools import product
+
 from theory.scales import NOTES_FLAT, NOTES_SHARP, choose_note_system, get_note_index, spell_interval
 
 MAJOR_CHORDS = ["", "m", "m", "", "", "m", "°"]
@@ -5,6 +8,9 @@ MINOR_CHORDS = ["m", "°", "", "m", "m", "", ""]
 
 MAJOR_ROMAN = ["I", "ii", "iii", "IV", "V", "vi", "vii°"]
 MINOR_ROMAN = ["i", "ii°", "III", "iv", "v", "VI", "VII"]
+
+TRIAD_SUFFIXES = {(4, 7): "", (3, 7): "m", (3, 6): "°", (4, 8): "+"}
+ROMAN_DEGREES = ("I", "II", "III", "IV", "V", "VI", "VII")
 
 CHORD_QUALITIES = {
     "Major": {
@@ -98,6 +104,42 @@ CHORD_EXTENSIONS = {
 
 def build_chords(scale, chord_pattern):
     return [note + quality for note, quality in zip(scale, chord_pattern)]
+
+
+def build_scale_chord_rows(scale_rows):
+    degree_indexes = [0 if row["Degree"] == "R" else int(row["Degree"][-1]) - 1 for row in scale_rows]
+    notes_by_degree = defaultdict(list)
+    for row, degree_index in zip(scale_rows, degree_indexes):
+        notes_by_degree[degree_index].append(row["Note"])
+
+    rows = []
+    for row, degree_index in zip(scale_rows, degree_indexes):
+        root = row["Note"]
+        roman = ROMAN_DEGREES[degree_index]
+        chords = []
+        chord_degrees = []
+        thirds = notes_by_degree[(degree_index + 2) % 7]
+        fifths = notes_by_degree[(degree_index + 4) % 7]
+        for third, fifth in product(thirds, fifths):
+            intervals = (get_note_distance(root, third), get_note_distance(root, fifth))
+            suffix = TRIAD_SUFFIXES.get(intervals)
+            if suffix is None:
+                continue
+            numeral = roman.lower() if suffix in ("m", "°") else roman
+            roman_suffix = "" if suffix == "m" else suffix
+            chords.append(root + suffix)
+            chord_degrees.append(numeral + roman_suffix)
+
+        rows.append(
+            {
+                "Degree": row["Degree"],
+                "Roman Numeral": " / ".join(chord_degrees) or "—",
+                "Note": root,
+                "Chord": " / ".join(chords) or "—",
+            }
+        )
+
+    return rows
 
 
 def get_chord_quality_names():

@@ -17,7 +17,9 @@ def get_fret_note(open_note, fret):
     return NOTES_SHARP[note_index]
 
 
-def render_fretboard_html(highlight_notes, root_note=None, title="Guitar Fretboard", frets=12, note_labels=None):
+def render_fretboard_html(
+    highlight_notes, root_note=None, title="Guitar Fretboard", frets=12, note_labels=None, *, selectable=False
+):
     labels = note_labels or highlight_notes
     highlighted_notes = {
         get_note_index(note): label
@@ -30,7 +32,8 @@ def render_fretboard_html(highlight_notes, root_note=None, title="Guitar Fretboa
     )
 
     string_rows = []
-    for string_label, open_note in STANDARD_TUNING:
+    tag = "button" if selectable else "div"
+    for string_number, (string_label, open_note) in enumerate(STANDARD_TUNING, start=1):
         fret_cells = []
 
         for fret in range(frets + 1):
@@ -47,12 +50,19 @@ def render_fretboard_html(highlight_notes, root_note=None, title="Guitar Fretboa
             if is_root:
                 classes.append("root-note")
 
-            label = highlighted_notes.get(note_index, "")
+            label = note if selectable else highlighted_notes.get(note_index, "")
+            attributes = ""
+            if selectable:
+                pressed = str(is_highlighted).lower()
+                name = f"{note}, string {string_number}, {'open' if fret == 0 else f'fret {fret}'}"
+                attributes = (
+                    f' type="button" data-note="{note_index}" aria-label="{escape(name)}" aria-pressed="{pressed}"'
+                )
             fret_cells.append(
-                f'<div class="{" ".join(classes)}">'
+                f'<{tag} class="{" ".join(classes)}"{attributes}>'
                 f'<span class="string-line"></span>'
                 f'<span class="note-dot">{escape(label)}</span>'
-                f"</div>"
+                f"</{tag}>"
             )
 
         string_rows.append(
