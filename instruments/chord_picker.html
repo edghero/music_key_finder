@@ -7,20 +7,20 @@
     <style>
         :root { color-scheme: light dark; }
         body { margin: 0; font: 1rem/1.45 system-ui, sans-serif; }
-        .picker-results { display: flex; align-items: start; gap: 1rem; justify-content: space-between; max-width: 980px; }
+        .picker-results { display: flex; flex-wrap: wrap; align-items: start; gap: 0.5rem 1rem; justify-content: space-between; max-width: 980px; }
         .picker-results p { margin: 0 0 0.35rem; }
         .picker-instructions { margin: 0 0 0.75rem; }
-        #clear-notes {
+        .picker-actions { display: flex; gap: 0.5rem; }
+        .picker-actions button {
             background: Canvas;
             border: 1px solid GrayText;
             border-radius: 0.5rem;
             color: CanvasText;
             cursor: pointer;
-            flex-shrink: 0;
             font: inherit;
             padding: 0.35rem 0.75rem;
         }
-        #clear-notes:disabled { cursor: default; opacity: 0.55; }
+        .picker-actions button:disabled { cursor: default; opacity: 0.55; }
         .piano, .fretboard { box-sizing: border-box; }
         .piano-wrapper { overflow-x: auto; }
         .piano { min-width: 36rem; }
@@ -50,19 +50,69 @@
         <div role="status">
             <p>Selected notes: <strong id="selected-notes">None</strong></p>
             <p id="chord-matches"></p>
+            <p id="playback-status"></p>
         </div>
-        <button id="clear-notes" type="button" disabled>Clear notes</button>
+        <div class="picker-actions">
+            <button id="play-chord" type="button" disabled>Play chord</button>
+            <button id="clear-notes" type="button" disabled>Clear notes</button>
+        </div>
     </div>
     $keyboard
     $fretboard
     <script>
         const noteNames = $note_names;
         const chordIndex = $chord_index;
-        const selected = new Set();
+        const selected = new Map();
         const noteButtons = document.querySelectorAll("button[data-note]");
         const selectedNotes = document.getElementById("selected-notes");
         const chordMatches = document.getElementById("chord-matches");
+        const playbackStatus = document.getElementById("playback-status");
+        const playChord = document.getElementById("play-chord");
         const clearNotes = document.getElementById("clear-notes");
+        let audioContext;
+        let audioOutput;
+
+        async function playNotes(midiNotes, duration) {
+            try {
+                if (!audioContext) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    if (!AudioContext) {
+                        playbackStatus.textContent = "Audio playback is unavailable in this browser.";
+                        return;
+                    }
+                    audioContext = new AudioContext();
+                    audioOutput = audioContext.createDynamicsCompressor();
+                    audioOutput.connect(audioContext.destination);
+                }
+                if (audioContext.state !== "running") {
+                    await audioContext.resume();
+                }
+                playbackStatus.textContent = "";
+
+                const start = audioContext.currentTime;
+                const volume = 0.22 / Math.sqrt(midiNotes.length);
+                for (const midiNote of midiNotes) {
+                    const oscillator = audioContext.createOscillator();
+                    oscillator.type = "triangle";
+                    oscillator.frequency.value = 440 * 2 ** ((midiNote - 69) / 12);
+
+                    const envelope = audioContext.createGain();
+                    envelope.gain.setValueAtTime(0, start);
+                    envelope.gain.linearRampToValueAtTime(volume, start + 0.012);
+                    envelope.gain.exponentialRampToValueAtTime(0.001, start + duration);
+                    oscillator.connect(envelope);
+                    envelope.connect(audioOutput);
+                    oscillator.onended = () => {
+                        oscillator.disconnect();
+                        envelope.disconnect();
+                    };
+                    oscillator.start(start);
+                    oscillator.stop(start + duration);
+                }
+            } catch {
+                playbackStatus.textContent = "Audio couldn't play. Try selecting a note again.";
+            }
+        }
 
         function updateSelection() {
             for (const button of noteButtons) {
@@ -71,8 +121,9 @@
                 button.setAttribute("aria-pressed", String(pressed));
             }
 
-            const pitches = [...selected].sort((left, right) => left - right);
+            const pitches = [...selected.keys()].sort((left, right) => left - right);
             selectedNotes.textContent = pitches.map(pitch => noteNames[pitch]).join(", ") || "None";
+            playChord.disabled = pitches.length < 2;
             clearNotes.disabled = pitches.length === 0;
 
             const matches = chordIndex[pitches.join(",")];
@@ -90,14 +141,21 @@
             button.addEventListener("click", () => {
                 const pitch = Number(button.dataset.note);
                 if (!selected.delete(pitch)) {
-                    selected.add(pitch);
+                    const midiNote = Number(button.dataset.midi);
+                    selected.set(pitch, midiNote);
+                    playNotes([midiNote], 0.45);
                 }
                 updateSelection();
             });
         }
 
+        playChord.addEventListener("click", () => {
+            playNotes([...selected.values()], 1.15);
+        });
+
         clearNotes.addEventListener("click", () => {
             selected.clear();
+            playbackStatus.textContent = "";
             updateSelection();
         });
     </script>

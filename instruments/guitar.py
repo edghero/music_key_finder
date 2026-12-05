@@ -3,12 +3,12 @@ from html import escape
 from theory.scales import NOTES_SHARP, get_note_index
 
 STANDARD_TUNING = [
-    ("e", "E"),
-    ("B", "B"),
-    ("G", "G"),
-    ("D", "D"),
-    ("A", "A"),
-    ("E", "E"),
+    ("e", 64),
+    ("B", 59),
+    ("G", 55),
+    ("D", 50),
+    ("A", 45),
+    ("E", 40),
 ]
 
 
@@ -33,7 +33,8 @@ def render_fretboard_html(
 
     string_rows = []
     tag = "button" if selectable else "div"
-    for string_number, (string_label, open_note) in enumerate(STANDARD_TUNING, start=1):
+    for string_number, (string_label, open_midi) in enumerate(STANDARD_TUNING, start=1):
+        open_note = NOTES_SHARP[open_midi % len(NOTES_SHARP)]
         fret_cells = []
 
         for fret in range(frets + 1):
@@ -53,10 +54,12 @@ def render_fretboard_html(
             label = note if selectable else highlighted_notes.get(note_index, "")
             attributes = ""
             if selectable:
+                midi_note = open_midi + fret
                 pressed = str(is_highlighted).lower()
                 name = f"{note}, string {string_number}, {'open' if fret == 0 else f'fret {fret}'}"
                 attributes = (
-                    f' type="button" data-note="{note_index}" aria-label="{escape(name)}" aria-pressed="{pressed}"'
+                    f' type="button" data-note="{note_index}" data-midi="{midi_note}"'
+                    f' aria-label="{escape(name)}" aria-pressed="{pressed}"'
                 )
             fret_cells.append(
                 f'<{tag} class="{" ".join(classes)}"{attributes}>'

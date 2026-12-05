@@ -34,7 +34,7 @@ def render_keyboard_html(highlight_notes, title="Keyboard", octaves=2, *, select
             is_highlighted = note_index in highlighted_indexes
             classes = "piano-key white-key highlighted" if is_highlighted else "piano-key white-key"
             label = note_name if selectable or is_highlighted else ""
-            attributes = _key_button_attributes(note_name, note_index, is_highlighted) if selectable else ""
+            attributes = _key_button_attributes(note_name, note_index, octave, is_highlighted) if selectable else ""
             white_keys_html.append(
                 f'<{tag} class="{classes}"{attributes}><span>{escape(label)}</span></{tag}>'
             )
@@ -47,7 +47,7 @@ def render_keyboard_html(highlight_notes, title="Keyboard", octaves=2, *, select
             is_highlighted = note_index in highlighted_indexes
             classes = "piano-key black-key highlighted" if is_highlighted else "piano-key black-key"
             label = note_name if selectable or is_highlighted else ""
-            attributes = _key_button_attributes(note_name, note_index, is_highlighted) if selectable else ""
+            attributes = _key_button_attributes(note_name, note_index, octave, is_highlighted) if selectable else ""
             left_percent = (octave_offset + white_key_position + 1) * white_key_width
             black_keys_html.append(
                 f'<{tag} class="{classes}" style="left: {left_percent}%; width: {black_key_width}%"{attributes}>'
@@ -143,6 +143,11 @@ def render_keyboard_html(highlight_notes, title="Keyboard", octaves=2, *, select
     """
 
 
-def _key_button_attributes(note_name, note_index, is_highlighted):
+def _key_button_attributes(note_name, note_index, octave, is_highlighted):
+    octave_number = 4 + octave
+    midi_note = 12 * (octave_number + 1) + note_index
     pressed = str(is_highlighted).lower()
-    return f' type="button" data-note="{note_index}" aria-label="{escape(note_name)}" aria-pressed="{pressed}"'
+    return (
+        f' type="button" data-note="{note_index}" data-midi="{midi_note}"'
+        f' aria-label="{escape(note_name)}, octave {octave_number}" aria-pressed="{pressed}"'
+    )
