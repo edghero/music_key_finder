@@ -8,7 +8,6 @@ from instruments.piano import render_keyboard_html
 from instruments.progression_player import render_progression_player_html
 from instruments.scale_player import render_scale_player_html
 from instruments.scale_positions import build_fretboard_positions
-from theory.borrowed_chords import build_borrowed_chord_rows, build_modal_interchange_rows
 from theory.chord_colors import build_chord_colors, build_color_example, chord_color_choices, describe_melody_note
 from theory.chord_transitions import TRANSITION_APPROACHES, build_chord_transition, build_custom_chord_transition
 from theory.chords import (
@@ -26,6 +25,7 @@ from theory.chords import (
     get_secondary_dominants,
 )
 from theory.mood_progressions import PROGRESSION_MOODS, build_mood_progression_examples
+from theory.modal_borrowing import build_borrowed_example, build_borrowing_catalog, matching_borrowed_sources
 from theory.progression_analysis import Key, analyze_progression, parse_progression, suggest_progression_keys
 from theory.progressions import MAJOR_PROGRESSIONS, MINOR_PROGRESSIONS, build_progression_rows
 from theory.scales import (
@@ -313,7 +313,34 @@ def render_progression_analysis():
         height=145,
         scrolling=True,
     )
+    render_borrowing_handoff(chords, analysis)
     render_songwriting_tools(chords, analysis, manual_keys, playback_instrument)
+
+
+def send_borrowed_chord(key, chord, source):
+    st.session_state.borrowed_request = (key, chord, source)
+    st.session_state.borrowed_revision = st.session_state.get("borrowed_revision", 0) + 1
+    st.toast("Ready in Chord Colors → Borrow from a Mode.")
+
+
+def render_borrowing_handoff(chords, analysis):
+    key = Key(*analysis["key"].split())
+    catalog, _ = build_borrowing_catalog(key.root, key.mode)
+    options = {}
+    for index, (chord, row) in enumerate(zip(chords, analysis["rows"]), start=1):
+        if row["Role"] in ("Borrowed chord", "Chromatic", "Harmonic minor"):
+            sources = matching_borrowed_sources(chord, catalog)
+            if sources:
+                options[f"{index} · {chord.symbol}"] = (chord, sources)
+    if options:
+        with st.expander("Explore borrowed chords"):
+            position = st.selectbox("Chord from your progression", list(options))
+            chord, sources = options[position]
+            st.caption("Possible sources · " + ", ".join(f"{key.root} {source}" for source in sources))
+            st.button("Send to Chord Colors", on_click=send_borrowed_chord, args=(key, chord, next(iter(sources))))
+            request = st.session_state.get("borrowed_request")
+            if request and request[:2] == (key, chord):
+                st.caption("Open Chord Colors → Borrow from a Mode to hear this chord in context.")
 
 
 def render_mood_progressions(root, progressions, chords):
@@ -388,6 +415,92 @@ def render_chord_colors(root, mode, romans, scale, chord_pattern):
         st.dataframe(build_extended_chord_rows(romans, scale, chord_pattern), width="stretch", hide_index=True)
         st.markdown("**Altered dominant colors**")
         st.dataframe(build_altered_dominant_rows(root), width="stretch", hide_index=True)
+
+
+def render_borrow_from_mode(root, mode):
+    request = st.session_state.get("borrowed_request")
+    revision = st.session_state.get("borrowed_revision", 0)
+    key = Key(root, mode)
+    if request:
+        key, incoming, _ = request
+        st.caption(f"From your progression · {incoming.symbol} in {key.name}")
+        if st.button("Return to selected key"):
+            st.session_state.pop("borrowed_request", None)
+            st.rerun()
+
+    catalog, modal_reference = build_borrowing_catalog(key.root, key.mode)
+    source_options = {
+        f"{key.root} {entry['Mode']}": entry["Mode"] for entry in modal_reference
+        if any(entry["Mode"] in variants for variants in catalog.values())
+    }
+    preferred_source = request[2] if request else ("Aeolian" if key.mode == "major" else "Ionian")
+    source_col, chord_col, melody_col, instrument_col = st.columns(4)
+    st.caption(f"Home key · {key.name}")
+    with source_col:
+        source = source_options[st.selectbox(
+            "Parallel source mode",
+            list(source_options),
+            index=list(source_options.values()).index(preferred_source),
+            key=f"borrow_mode_{key.name}_{revision}",
+        )]
+    choices = {
+        f"{variants[source]['numeral']} · {variants[source]['symbol']}": (variants[source], tuple(variants))
+        for variants in catalog.values() if source in variants
+    }
+    default = 0
+    if request:
+        matches = matching_borrowed_sources(incoming, catalog)
+        if source in matches:
+            variant = matches[source]
+            label = f"{variant['numeral']} · {incoming.symbol}"
+            if incoming.symbol != variant["symbol"]:
+                tones = [variant["spellings"][note % 12] for note in incoming.voicing[1:]]
+                choices[label] = ({**variant, "symbol": incoming.symbol, "tones": tones}, tuple(matches))
+            default = list(choices).index(label)
+    elif key.mode == "major" and source == "Aeolian":
+        default = next(index for index, (variant, _) in enumerate(choices.values()) if variant["numeral"] == "iv")
+    with chord_col:
+        choice = st.selectbox(
+            "Borrowed chord", list(choices), index=default, key=f"borrow_chord_{key.name}_{revision}_{source}"
+        )
+    with melody_col:
+        melody = st.selectbox("Melody note", ROOT_OPTIONS, index=None, placeholder="Optional", key="borrow_melody")
+    with instrument_col:
+        instrument = st.selectbox("Playback instrument", ["Piano", "Acoustic guitar"], key="borrow_instrument")
+
+    rows = [
+        {
+            "Chord": variant["symbol"],
+            "Roman numeral": variant["numeral"],
+            "Chord tones": " – ".join(variant["tones"]),
+            "Source modes": ", ".join(sources),
+        }
+        for variant, sources in choices.values()
+    ]
+    if melody:
+        for row, (variant, _) in zip(rows, choices.values()):
+            row[f"Melody {melody}"] = describe_melody_note(melody, variant)
+        st.caption(f"Playback includes {melody} over the borrowed chord.")
+
+    st.dataframe(rows, width="stretch", hide_index=True)
+    example = build_borrowed_example(key, choices[choice][0], melody)
+    components.html(
+        render_progression_player_html([example], "piano" if instrument == "Piano" else "guitar"),
+        height=175,
+        scrolling=True,
+    )
+    with st.expander("Theory reference"):
+        st.markdown("**Parallel modes**")
+        st.dataframe(modal_reference, width="stretch", hide_index=True)
+        st.markdown("**Borrowed chords and their source modes**")
+        grouped = [
+            {
+                "Chord": next(iter(variants.values()))["symbol"],
+                "Sources": ", ".join(f"{mode} ({variant['numeral']})" for mode, variant in variants.items()),
+            }
+            for variants in catalog.values()
+        ]
+        st.dataframe(grouped, width="stretch", hide_index=True)
 
 
 def render_transition_workspace(root, mode, chords, romans):
@@ -473,15 +586,13 @@ def main():
 
     show_key_summary(root, mode, scale, chords, relative_key)
 
-    scales_tab, chord_finder_tab, progressions_tab, colors_tab, transitions_tab, modal_tab, borrowed_tab = st.tabs(
+    scales_tab, chord_finder_tab, progressions_tab, colors_tab, transitions_tab = st.tabs(
         [
             "Scales",
             "Chord Finder",
             "Progressions",
             "Chord Colors",
             "Chord Transitions",
-            "Modal Interchange",
-            "Borrowed Chords",
         ]
     )
 
@@ -562,27 +673,17 @@ def main():
             render_progression_analysis()
 
     with colors_tab:
-        render_chord_colors(root, mode, romans, scale, chord_pattern)
+        extensions_tab, borrow_tab = st.tabs(
+            ["Extensions & Alterations", "Borrow from a Mode"],
+            default="Borrow from a Mode" if st.session_state.get("borrowed_request") else None,
+        )
+        with extensions_tab:
+            render_chord_colors(root, mode, romans, scale, chord_pattern)
+        with borrow_tab:
+            render_borrow_from_mode(root, mode)
 
     with transitions_tab:
         render_chord_transitions(root, mode, scale, chords, romans)
-
-    with modal_tab:
-        st.subheader("Modal Interchange")
-        st.dataframe(
-            build_modal_interchange_rows(root),
-            width="stretch",
-            hide_index=True,
-        )
-
-    with borrowed_tab:
-        st.subheader("Borrowed Chords")
-        st.dataframe(
-            build_borrowed_chord_rows(root, chords),
-            width="stretch",
-            hide_index=True,
-        )
-
 
 if __name__ == "__main__":
     main()
