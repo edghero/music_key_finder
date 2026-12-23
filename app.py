@@ -9,6 +9,8 @@ from instruments.progression_player import render_progression_player_html
 from instruments.scale_player import render_scale_player_html
 from instruments.scale_positions import build_fretboard_positions
 from theory.borrowed_chords import build_borrowed_chord_rows, build_modal_interchange_rows
+from theory.chord_colors import build_chord_colors, build_color_example, chord_color_choices, describe_melody_note
+from theory.chord_transitions import TRANSITION_APPROACHES, build_chord_transition, build_custom_chord_transition
 from theory.chords import (
     MAJOR_CHORDS,
     MAJOR_ROMAN,
@@ -21,8 +23,6 @@ from theory.chords import (
     build_scale_chord_rows,
     get_chord_extension_names,
     get_chord_quality_names,
-    get_chord_root,
-    get_dominant_for_target,
     get_secondary_dominants,
 )
 from theory.mood_progressions import PROGRESSION_MOODS, build_mood_progression_examples
@@ -34,6 +34,7 @@ from theory.scales import (
     build_scale_finder_result,
     build_scale,
     choose_note_system,
+    get_note_index,
     get_relative_key,
     get_scale_mode_names,
 )
@@ -60,6 +61,7 @@ ROOT_OPTIONS = [
     "Bb",
     "B",
 ]
+DEFAULT_ANALYSIS_PROGRESSION = "C – G – Am – Fm – C"
 
 
 def get_mode_data(mode):
@@ -266,7 +268,8 @@ def render_songwriting_tools(chords, analysis, manual_keys, instrument):
 def render_progression_analysis():
     text = st.text_area(
         "Chord progression",
-        value="C – G – Am – Fm – C",
+        value=DEFAULT_ANALYSIS_PROGRESSION,
+        key="analysis_chord_progression",
         help="Separate chords with spaces, dashes, commas, or bar lines. Use chord symbols like Am, D7, Fmaj7, or C/E.",
         height=85,
         max_chars=512,
@@ -339,6 +342,113 @@ def render_mood_progressions(root, progressions, chords):
     )
 
 
+def render_chord_colors(root, mode, romans, scale, chord_pattern):
+    choices = chord_color_choices(romans, scale, chord_pattern)
+    chord_col, color_col, melody_col, instrument_col = st.columns(4)
+    with chord_col:
+        base = st.selectbox("Base chord", list(choices), key="color_base_chord")
+    degree = choices[base]
+    colors = {color["symbol"]: color for color in build_chord_colors(romans, scale, chord_pattern, degree)}
+    with color_col:
+        symbol = st.selectbox("Chord color", list(colors))
+    with melody_col:
+        melody_note = st.selectbox(
+            "Melody note",
+            ROOT_OPTIONS,
+            index=None,
+            placeholder="Optional",
+            key="color_melody_note",
+        )
+    with instrument_col:
+        instrument = st.selectbox("Playback instrument", ["Piano", "Acoustic guitar"], key="color_instrument")
+
+    rows = [
+        {
+            "Color": name,
+            "Added to base chord": ", ".join(color["added"]) or "—",
+            "Notes outside the key": ", ".join(color["outside_key"]) or "—",
+        }
+        for name, color in colors.items()
+    ]
+    if melody_note:
+        for row, color in zip(rows, colors.values()):
+            row[f"Melody {melody_note}"] = describe_melody_note(melody_note, color)
+        st.caption(f"Playback includes {melody_note} over the selected chord.")
+    st.dataframe(rows, width="stretch", hide_index=True)
+
+    example = build_color_example(scale, romans, chord_pattern, degree, colors[symbol], f"{root} {mode}", melody_note)
+    components.html(
+        render_progression_player_html([example], "piano" if instrument == "Piano" else "guitar"),
+        height=175,
+        scrolling=True,
+    )
+
+    with st.expander("Theory reference"):
+        st.markdown("**Extended chords by scale degree**")
+        st.dataframe(build_extended_chord_rows(romans, scale, chord_pattern), width="stretch", hide_index=True)
+        st.markdown("**Altered dominant colors**")
+        st.dataframe(build_altered_dominant_rows(root), width="stretch", hide_index=True)
+
+
+def render_transition_workspace(root, mode, chords, romans):
+    source = st.radio("Progression source", ["Selected key", "My progression"], horizontal=True)
+    custom_chords = None
+    if source == "My progression":
+        original = st.session_state.get("analysis_chord_progression", DEFAULT_ANALYSIS_PROGRESSION)
+        if st.button("Copy from analyzer"):
+            st.session_state.transition_progression_draft = original
+            st.session_state.transition_progression_editor = original
+        st.session_state.setdefault(
+            "transition_progression_editor", st.session_state.get("transition_progression_draft", original)
+        )
+        text = st.text_area(
+            "Your progression",
+            key="transition_progression_editor",
+            height=85,
+            max_chars=512,
+            help="Separate chord symbols with spaces, dashes, commas, or bar lines.",
+            on_change=lambda: st.session_state.update(
+                transition_progression_draft=st.session_state.transition_progression_editor
+            ),
+        )
+        try:
+            custom_chords = parse_progression(text)
+        except ValueError as error:
+            st.warning(str(error))
+            return
+        destinations = {f"{index + 1} · {chord.symbol}": index for index, chord in enumerate(custom_chords) if index}
+    else:
+        destinations = {f"{romans[index]} · {chords[index]}": index for index in range(1, len(chords))}
+
+    destination_col, approach_col, instrument_col = st.columns(3)
+    with destination_col:
+        destination = st.selectbox("Destination chord", list(destinations))
+    index = destinations[destination]
+    approaches = TRANSITION_APPROACHES
+    if custom_chords and custom_chords[index].pitch == get_note_index(root):
+        approaches = ("Direct", "Dominant", "Tritone substitute")
+    with approach_col:
+        approach = st.selectbox("Approach", approaches)
+    with instrument_col:
+        instrument = st.selectbox("Playback instrument", ["Piano", "Acoustic guitar"], key="transition_instrument")
+    if custom_chords:
+        example = build_custom_chord_transition(custom_chords, Key(root, mode), index, approach)
+        st.caption(f"Chord {index + 1} is the destination. A dominant or tritone approach adds a chord immediately before it.")
+    else:
+        example = build_chord_transition(root, mode, chords, romans, index, approach)
+    components.html(
+        render_progression_player_html([example], "piano" if instrument == "Piano" else "guitar"),
+        height=175,
+        scrolling=True,
+    )
+
+
+def render_chord_transitions(root, mode, scale, chords, romans):
+    render_transition_workspace(root, mode, chords, romans)
+    with st.expander("Theory reference"):
+        st.dataframe(build_secondary_dominant_rows(scale, root), width="stretch", hide_index=True)
+
+
 def main():
     st.set_page_config(page_title="Music Key Finder", page_icon=":musical_score:", layout="wide")
 
@@ -363,13 +473,13 @@ def main():
 
     show_key_summary(root, mode, scale, chords, relative_key)
 
-    scales_tab, chord_finder_tab, progressions_tab, extended_tab, tonicization_tab, modal_tab, borrowed_tab = st.tabs(
+    scales_tab, chord_finder_tab, progressions_tab, colors_tab, transitions_tab, modal_tab, borrowed_tab = st.tabs(
         [
             "Scales",
             "Chord Finder",
             "Progressions",
-            "Extended / Altered Chords",
-            "Tonicization",
+            "Chord Colors",
+            "Chord Transitions",
             "Modal Interchange",
             "Borrowed Chords",
         ]
@@ -451,47 +561,11 @@ def main():
         with analysis_tab:
             render_progression_analysis()
 
-    with extended_tab:
-        st.subheader("Extended Chords")
-        st.dataframe(
-            build_extended_chord_rows(romans, scale, chord_pattern),
-            width="stretch",
-            hide_index=True,
-        )
+    with colors_tab:
+        render_chord_colors(root, mode, romans, scale, chord_pattern)
 
-        with st.expander("Altered dominant colors"):
-            st.dataframe(
-                build_altered_dominant_rows(root),
-                width="stretch",
-                hide_index=True,
-            )
-
-    with tonicization_tab:
-        st.subheader("Tonicization")
-
-        tonicization_options = ["None"] + chords[1:]
-        selected_chord = st.selectbox("Tonicize a chord", tonicization_options)
-
-        if selected_chord != "None":
-            notes_system = choose_note_system(root)
-            target_root = get_chord_root(selected_chord)
-            secondary_dominant = get_dominant_for_target(target_root, notes_system)
-            tritone_sub = get_tritone_substitution_for_target(target_root, notes_system)
-
-            dominant_col, tritone_col = st.columns(2)
-            with dominant_col:
-                st.success(f"{secondary_dominant} -> {selected_chord}")
-            with tritone_col:
-                st.info(f"{tritone_sub} -> {selected_chord}")
-        else:
-            st.write("Choose a non-tonic chord to see its secondary dominant and tritone substitute.")
-
-        with st.expander("All secondary dominants"):
-            st.dataframe(
-                build_secondary_dominant_rows(scale, root),
-                width="stretch",
-                hide_index=True,
-            )
+    with transitions_tab:
+        render_chord_transitions(root, mode, scale, chords, romans)
 
     with modal_tab:
         st.subheader("Modal Interchange")
