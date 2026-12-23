@@ -37,6 +37,7 @@ from theory.scales import (
     get_relative_key,
     get_scale_mode_names,
 )
+from theory.songwriting import ENDING_GOALS, build_endings, build_melody_start, smooth_bass_line
 from theory.tritone_subs import get_tritone_substitution_for_target
 from theory.utils import format_sequence
 
@@ -194,6 +195,74 @@ def render_chord_builder(root):
     )
 
 
+def progression_playback_example(chords, analysis, description="", play_label="Play"):
+    return {
+        "key": analysis["key"],
+        "chords": [chord.symbol for chord in chords],
+        "numerals": [row["Roman numeral"] for row in analysis["rows"]],
+        "voicings": [chord.voicing for chord in chords],
+        "description": description,
+        "play_label": play_label,
+    }
+
+
+def render_songwriting_tools(chords, analysis, manual_keys, instrument):
+    key = Key(*analysis["key"].split())
+    with st.expander("Songwriting tools"):
+        tool = st.selectbox(
+            "Choose a tool",
+            ["Ask for a different ending", "Smooth out the bass", "Find a melody starting point"],
+            index=None,
+            placeholder="Choose a songwriting tool",
+        )
+        if tool is None:
+            return
+
+        if tool == "Ask for a different ending":
+            goal = st.selectbox("Ending goal", ENDING_GOALS)
+            ending_key = key
+            if goal == "Lead into the chorus":
+                chorus_keys = {key.name: key, **manual_keys}
+                chorus_key = st.selectbox("Chorus key", list(chorus_keys))
+                ending_key = chorus_keys[chorus_key]
+            st.caption("The suggestions keep the opening and replace up to two chords at the end.")
+            examples = [
+                progression_playback_example(
+                    suggestion, analyze_progression(suggestion, key), cue, "Play ending"
+                )
+                for suggestion, cue in build_endings(chords, ending_key, goal)
+            ]
+        elif tool == "Smooth out the bass":
+            arranged, bass_line = smooth_bass_line(chords)
+            st.dataframe(
+                [
+                    {"Original chord": original.symbol, "Suggested chord": suggested.symbol, "Bass note": bass}
+                    for original, suggested, bass in zip(chords, arranged, bass_line)
+                ],
+                width="stretch",
+                hide_index=True,
+            )
+            st.caption("The suggestion keeps your chord tones and any bass notes you specified with a slash.")
+            examples = [
+                progression_playback_example(
+                    arranged, analyze_progression(arranged, key), "Bass line · " + " – ".join(bass_line), "Play bass line"
+                )
+            ]
+        else:
+            melody_rows, voicings = build_melody_start(chords)
+            st.dataframe(melody_rows, width="stretch", hide_index=True)
+            st.caption("Try singing the suggested notes, or swap one for another chord tone.")
+            example = progression_playback_example(chords, analysis, play_label="Play melody")
+            example["voicings"] = voicings
+            examples = [example]
+
+        components.html(
+            render_progression_player_html(examples, instrument),
+            height=130 * len(examples) + 20,
+            scrolling=True,
+        )
+
+
 def render_progression_analysis():
     text = st.text_area(
         "Chord progression",
@@ -235,18 +304,13 @@ def render_progression_analysis():
         analysis = analyze_progression(chords, manual_keys[key_choice])
 
     st.dataframe(analysis["rows"], width="stretch", hide_index=True)
-    example = {
-        "key": analysis["key"],
-        "chords": [chord.symbol for chord in chords],
-        "numerals": [row["Roman numeral"] for row in analysis["rows"]],
-        "voicings": [chord.voicing for chord in chords],
-        "description": "",
-    }
+    playback_instrument = "piano" if instrument == "Piano" else "guitar"
     components.html(
-        render_progression_player_html([example], "piano" if instrument == "Piano" else "guitar"),
+        render_progression_player_html([progression_playback_example(chords, analysis)], playback_instrument),
         height=145,
         scrolling=True,
     )
+    render_songwriting_tools(chords, analysis, manual_keys, playback_instrument)
 
 
 def render_mood_progressions(root, progressions, chords):

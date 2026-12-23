@@ -11,13 +11,15 @@ def render_progression_player_html(examples, instrument):
         chords = escape(" – ".join(example["chords"]))
         numerals = escape(" – ".join(example["numerals"]))
         description = escape(example["description"])
+        play_label = escape(example.get("play_label", "Play"))
         rows.append(f"""
         <article>
             <div>
                 <h2>{chords}</h2>
                 <p class="formula">{numerals} <span>· {key}</span></p>
             </div>
-            <button type="button" data-example="{index}" aria-label="Play {chords}">Play</button>
+            <button type="button" data-example="{index}" data-label="{play_label}"
+                aria-label="{play_label} {chords}">{play_label}</button>
             <p class="description">{description}</p>
         </article>
         """)
@@ -81,7 +83,7 @@ def render_progression_player_html(examples, instrument):
                 if (duration > 0) {
                     await new Promise(resolve => setTimeout(resolve, duration * 1000));
                 }
-                button.textContent = "Play";
+                button.textContent = button.dataset.label;
                 for (const control of buttons) control.disabled = false;
             });
         }
