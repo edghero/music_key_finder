@@ -3,8 +3,9 @@ import streamlit.components.v1 as components
 
 from lyrics import analyze_lyrics, lyrics_to_dataframe
 from instruments.chord_picker import render_chord_picker_html
-from instruments.guitar import render_fretboard_html
+from instruments.guitar import POSITION_COLORS, render_fretboard_html
 from instruments.piano import render_keyboard_html
+from instruments.scale_positions import build_fretboard_positions
 from theory.borrowed_chords import build_borrowed_chord_rows, build_modal_interchange_rows
 from theory.chords import (
     MAJOR_CHORDS,
@@ -249,12 +250,28 @@ def main():
             unsafe_allow_html=True,
         )
         scale_fretboard_labels = st.toggle("Show scale degrees on fretboard", key="scale_fretboard_degrees")
+        positions = build_fretboard_positions(scale_mode, scale_result)
+        title_col, position_col = st.columns([3, 2], vertical_alignment="center")
+        title_col.markdown(f"**Guitar Fretboard: {scale_result['name']}**")
+        selected_positions = position_col.multiselect(
+            "Fretboard positions",
+            list(positions),
+            max_selections=len(POSITION_COLORS),
+            placeholder="Select up to 3 positions",
+            label_visibility="collapsed",
+            key=f"scale_fretboard_positions_{scale_root}_{scale_mode}",
+        )
+        fretboard_scale = positions[selected_positions[0]][1] if len(selected_positions) == 1 else scale_result
+        fretboard_roots = [positions[label][0] for label in selected_positions] or [scale_root]
+        if scale_fretboard_labels and len(set(fretboard_roots)) > 1:
+            st.caption(f"Fretboard degrees are relative to {scale_result['name']}.")
         components.html(
             render_fretboard_html(
-                scale_result["notes"],
-                root_note=scale_root,
-                title=f"Guitar Fretboard: {scale_result['name']}",
-                note_labels=scale_result["degrees"] if scale_fretboard_labels else scale_result["notes"],
+                fretboard_scale["notes"],
+                title=None,
+                note_labels=fretboard_scale["degrees"] if scale_fretboard_labels else fretboard_scale["notes"],
+                positions=[(label, positions[label][2]) for label in selected_positions],
+                root_notes=fretboard_roots,
             ),
             height=430,
             scrolling=True,

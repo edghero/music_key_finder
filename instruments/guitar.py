@@ -10,6 +10,7 @@ STANDARD_TUNING = [
     ("A", 45),
     ("E", 40),
 ]
+POSITION_COLORS = ("#2563eb", "#087c60", "#ad2374")
 
 
 def get_fret_note(open_note, fret):
@@ -17,15 +18,44 @@ def get_fret_note(open_note, fret):
     return NOTES_SHARP[note_index]
 
 
+def _position_outline(position, frets, offset):
+    left = [max(0, row[0] - 0.2) + 0.015 for row in position]
+    right = [row[-1] + 0.785 for row in position]
+
+    def edge(offsets, inset, direction):
+        points = [(offsets[0] + direction * inset, 0.02 + inset)]
+        for boundary, (above, below) in enumerate(zip(offsets, offsets[1:]), start=1):
+            if above != below:
+                # Inset the horizontal step toward the wider of the two rows.
+                step = -inset if direction * (below - above) > 0 else inset
+                points.extend([
+                    (above + direction * inset, boundary + step),
+                    (below + direction * inset, boundary + step),
+                ])
+        points.append((offsets[-1] + direction * inset, len(position) - 0.02 - inset))
+        return points
+
+    # The two closed contours leave the fretboard visible inside the outline.
+    outer = edge(left, offset, 1) + edge(right, offset, -1)[::-1]
+    inner = edge(right, offset + 0.06, -1) + edge(left, offset + 0.06, 1)[::-1]
+    points = outer + [outer[0]] + inner + [inner[0], outer[0]]
+    return ", ".join(f"{100 * x / (frets + 0.8):.3f}% {100 * y / len(position):.3f}%" for x, y in points)
+
+
 def render_fretboard_html(
-    highlight_notes, root_note=None, title="Guitar Fretboard", frets=12, note_labels=None, *, selectable=False
+    highlight_notes, root_note=None, title="Guitar Fretboard", frets=12, note_labels=None, *,
+    selectable=False, positions=(), root_notes=(),
 ):
+    if positions:
+        frets = max(frets, max(row[-1] for _, position in positions for row in position))
     labels = note_labels or highlight_notes
     highlighted_notes = {
         get_note_index(note): label
         for note, label in zip(highlight_notes, labels)
     }
-    root_index = get_note_index(root_note) if root_note else None
+    root_indexes = {get_note_index(note) for note in root_notes}
+    if root_note:
+        root_indexes.add(get_note_index(root_note))
     fret_numbers = "".join(
         f'<div class="fret-number">{fret}</div>'
         for fret in range(frets + 1)
@@ -41,7 +71,7 @@ def render_fretboard_html(
             note = get_fret_note(open_note, fret)
             note_index = get_note_index(note)
             is_highlighted = note_index in highlighted_notes
-            is_root = root_index == note_index
+            is_root = note_index in root_indexes
             classes = ["fret-cell"]
 
             if fret == 0:
@@ -79,14 +109,32 @@ def render_fretboard_html(
 
     marker_cells = []
     for fret in range(frets + 1):
-        marker = "dot" if fret in [3, 5, 7, 9] else ""
-        marker = "double-dot" if fret == 12 else marker
+        marker = "dot" if fret % 12 in (3, 5, 7, 9) else ""
+        marker = "double-dot" if fret and fret % 12 == 0 else marker
         marker_cells.append(f'<div class="fret-marker {marker}"></div>')
+
+    title_html = f'<p class="guitar-title">{escape(title)}</p>' if title else ""
+    top_margin = "1.25rem" if title else "0"
+    min_grid_width = max(720, 44 * (frets + 0.8))
+    open_width = "minmax(0, 0.8fr)" if positions else "0.8fr"
+    fret_width = "minmax(0, 1fr)" if positions else "minmax(44px, 1fr)"
+    lassos, legend_items = [], []
+    for index, ((label, position), color) in enumerate(zip(positions, POSITION_COLORS)):
+        # Give shared edges separate lines where positions overlap.
+        outline = _position_outline(position, frets, offset=0.08 * index)
+        lassos.append(
+            f'<div class="position-lasso" aria-hidden="true" '
+            f'style="background: {color}; clip-path: polygon(evenodd, {outline})"></div>'
+        )
+        legend_items.append(
+            f'<span><i aria-hidden="true" style="background: {color}"></i>{escape(label)}</span>'
+        )
+    legend = f'<div class="position-legend">{"".join(legend_items)}</div>' if len(positions) > 1 else ""
 
     return f"""
     <style>
         .guitar-wrapper {{
-            margin-top: 1.25rem;
+            margin-top: {top_margin};
             width: 100%;
             max-width: 980px;
         }}
@@ -110,8 +158,41 @@ def render_fretboard_html(
         .marker-row,
         .frets {{
             display: grid;
-            grid-template-columns: 0.8fr repeat({frets}, minmax(44px, 1fr));
-            min-width: 720px;
+            grid-template-columns: {open_width} repeat({frets}, {fret_width});
+            min-width: {min_grid_width:g}px;
+        }}
+
+        .fretboard-strings {{
+            position: relative;
+            min-width: calc({min_grid_width:g}px + 2rem);
+        }}
+
+        .position-lasso {{
+            position: absolute;
+            inset: 0 0 0 2rem;
+            pointer-events: none;
+        }}
+
+        .position-legend {{
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.35rem 1rem;
+            margin: 0 0 0.5rem;
+            font: 0.85rem system-ui, sans-serif;
+            color-scheme: light dark;
+            color: CanvasText;
+        }}
+
+        .position-legend span {{
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+        }}
+
+        .position-legend i {{
+            width: 0.9rem;
+            height: 0.2rem;
+            border-radius: 2px;
         }}
 
         .fret-numbers,
@@ -223,10 +304,14 @@ def render_fretboard_html(
         }}
     </style>
     <div class="guitar-wrapper">
-        <p class="guitar-title">{escape(title)}</p>
+        {title_html}
+        {legend}
         <div class="fretboard">
             <div class="fret-numbers">{fret_numbers}</div>
-            {''.join(string_rows)}
+            <div class="fretboard-strings">
+                {''.join(string_rows)}
+                {''.join(lassos)}
+            </div>
             <div class="marker-row">{''.join(marker_cells)}</div>
         </div>
     </div>
