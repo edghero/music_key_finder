@@ -23,7 +23,12 @@ const INSTRUMENT_VOICES = {
     },
 };
 
-async function playNotes(midiNotes, duration, status, spacing = 0, instrument = "synth") {
+function playNotes(midiNotes, duration, status, spacing = 0, instrument = "synth") {
+    const groups = spacing > 0 ? midiNotes.map(note => [note]) : [midiNotes];
+    return playNoteGroups(groups, duration, status, spacing, instrument);
+}
+
+async function playNoteGroups(groups, duration, status, spacing, instrument) {
     try {
         if (!audioContext) {
             const AudioContext = window.AudioContext || window.webkitAudioContext;
@@ -41,15 +46,16 @@ async function playNotes(midiNotes, duration, status, spacing = 0, instrument = 
         status.textContent = "";
 
         const startTime = audioContext.currentTime;
-        const simultaneousNotes = spacing > 0 ? 1 : midiNotes.length;
-        const volume = 0.22 / Math.sqrt(simultaneousNotes);
         const voice = INSTRUMENT_VOICES[instrument];
-        for (const [index, midiNote] of midiNotes.entries()) {
+        for (const [index, notes] of groups.entries()) {
             const start = startTime + index * spacing;
-            const frequency = 440 * 2 ** ((midiNote - 69) / 12);
-            scheduleNote(voice, frequency, volume, start, duration);
+            const volume = 0.22 / Math.sqrt(notes.length);
+            for (const midiNote of notes) {
+                const frequency = 440 * 2 ** ((midiNote - 69) / 12);
+                scheduleNote(voice, frequency, volume, start, duration);
+            }
         }
-        return (midiNotes.length - 1) * spacing + duration;
+        return (groups.length - 1) * spacing + duration;
     } catch {
         status.textContent = "Audio couldn't play. Try again.";
         return 0;
@@ -69,7 +75,7 @@ function scheduleNote(voice, frequency, volume, start, duration) {
         envelope.gain.linearRampToValueAtTime(peak, attackEnd);
         if (decay) {
             const releaseTime = start + duration - 0.06;
-            const releaseLevel = peak * Math.exp(-(releaseTime - attackEnd) / decay);
+            const releaseLevel = Math.max(0.000001, peak * Math.exp(-(releaseTime - attackEnd) / decay));
             envelope.gain.exponentialRampToValueAtTime(releaseLevel, releaseTime);
         }
         envelope.gain.exponentialRampToValueAtTime(decay ? 0.000001 : 0.001, start + duration);

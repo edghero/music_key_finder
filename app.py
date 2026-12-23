@@ -5,6 +5,7 @@ from lyrics import analyze_lyrics, lyrics_to_dataframe
 from instruments.chord_picker import render_chord_picker_html
 from instruments.guitar import POSITION_COLORS, render_fretboard_html
 from instruments.piano import render_keyboard_html
+from instruments.progression_player import render_progression_player_html
 from instruments.scale_player import render_scale_player_html
 from instruments.scale_positions import build_fretboard_positions
 from theory.borrowed_chords import build_borrowed_chord_rows, build_modal_interchange_rows
@@ -24,6 +25,8 @@ from theory.chords import (
     get_dominant_for_target,
     get_secondary_dominants,
 )
+from theory.mood_progressions import PROGRESSION_MOODS, build_mood_progression_examples
+from theory.progression_analysis import Key, analyze_progression, parse_progression, suggest_progression_keys
 from theory.progressions import MAJOR_PROGRESSIONS, MINOR_PROGRESSIONS, build_progression_rows
 from theory.scales import (
     MAJOR_PATTERN,
@@ -191,6 +194,87 @@ def render_chord_builder(root):
     )
 
 
+def render_progression_analysis():
+    text = st.text_area(
+        "Chord progression",
+        value="C – G – Am – Fm – C",
+        help="Separate chords with spaces, dashes, commas, or bar lines. Use chord symbols like Am, D7, Fmaj7, or C/E.",
+        height=85,
+        max_chars=512,
+    )
+    key_col, instrument_col, _ = st.columns([1, 1, 2])
+    manual_keys = {f"{root} {mode}": Key(root, mode) for root in ROOT_OPTIONS for mode in ("major", "minor")}
+    with key_col:
+        key_choice = st.selectbox("Analysis key", ["Auto", *manual_keys])
+    with instrument_col:
+        instrument = st.selectbox("Playback instrument", ["Piano", "Acoustic guitar"], key="analysis_instrument")
+    if not text.strip():
+        st.info("Enter a chord progression to see its analysis.")
+        return
+    try:
+        chords = parse_progression(text)
+    except ValueError as error:
+        st.warning(str(error))
+        return
+
+    if key_choice == "Auto":
+        suggestions = {result["key"]: result for result in suggest_progression_keys(chords)}
+        if len(suggestions) > 1:
+            reading = st.selectbox("Suggested key", list(suggestions))
+            diatonic_roles = {"Tonic", "Dominant", "Predominant", "Diatonic"}
+            all_fit = all(row["Role"] in diatonic_roles for result in suggestions.values() for row in result["rows"])
+            if all_fit:
+                st.caption("All the chords fit each suggested key. Listen for which tonic feels like home.")
+            else:
+                st.caption("Several keys fit these chords closely. Listen for which tonic feels like home.")
+        else:
+            reading = next(iter(suggestions))
+            st.markdown(f"**Suggested key · {reading}**")
+        analysis = suggestions[reading]
+    else:
+        analysis = analyze_progression(chords, manual_keys[key_choice])
+
+    st.dataframe(analysis["rows"], width="stretch", hide_index=True)
+    example = {
+        "key": analysis["key"],
+        "chords": [chord.symbol for chord in chords],
+        "numerals": [row["Roman numeral"] for row in analysis["rows"]],
+        "voicings": [chord.voicing for chord in chords],
+        "description": "",
+    }
+    components.html(
+        render_progression_player_html([example], "piano" if instrument == "Piano" else "guitar"),
+        height=145,
+        scrolling=True,
+    )
+
+
+def render_mood_progressions(root, progressions, chords):
+    mood_col, instrument_col, _ = st.columns([1, 1, 2])
+    with mood_col:
+        mood = st.selectbox("Mood", PROGRESSION_MOODS, key="progression_mood")
+    with instrument_col:
+        instrument = st.selectbox(
+            "Playback instrument", ["Piano", "Acoustic guitar"], key="progression_instrument"
+        )
+    st.caption(f"Examples use {root} as the root. Each progression shows its own key.")
+    if mood == "Epic":
+        st.caption("Playback spreads the chord tones across a wider range.")
+    mood_examples = build_mood_progression_examples(root, mood)
+    components.html(
+        render_progression_player_html(mood_examples, "piano" if instrument == "Piano" else "guitar"),
+        height=108 * len(mood_examples) + 20,
+        scrolling=True,
+    )
+
+    st.subheader("Common Progressions")
+    st.dataframe(
+        build_progression_rows(progressions, chords, root),
+        width="stretch",
+        hide_index=True,
+    )
+
+
 def main():
     st.set_page_config(page_title="Music Key Finder", page_icon=":musical_score:", layout="wide")
 
@@ -297,12 +381,11 @@ def main():
             components.html(render_chord_picker_html(), height=740, scrolling=True)
 
     with progressions_tab:
-        st.subheader("Common Progressions")
-        st.dataframe(
-            build_progression_rows(progressions, chords, root),
-            width="stretch",
-            hide_index=True,
-        )
+        mood_tab, analysis_tab = st.tabs(["Explore by Mood", "Analyze My Progression"])
+        with mood_tab:
+            render_mood_progressions(root, progressions, chords)
+        with analysis_tab:
+            render_progression_analysis()
 
     with extended_tab:
         st.subheader("Extended Chords")
