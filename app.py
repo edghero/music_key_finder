@@ -5,6 +5,7 @@ from lyrics import analyze_lyrics, lyrics_to_dataframe
 from instruments.chord_picker import render_chord_picker_html
 from instruments.guitar import POSITION_COLORS, render_fretboard_html
 from instruments.piano import render_keyboard_html
+from instruments.scale_player import render_scale_player_html
 from instruments.scale_positions import build_fretboard_positions
 from theory.borrowed_chords import build_borrowed_chord_rows, build_modal_interchange_rows
 from theory.chords import (
@@ -236,6 +237,16 @@ def main():
             scale_mode = st.selectbox("Mode", get_scale_mode_names(), key="scale_mode")
 
         scale_result = build_scale_finder_result(scale_root, scale_mode)
+        playback_col, instrument_col, _ = st.columns([2, 3, 7], vertical_alignment="center")
+        with instrument_col:
+            scale_instrument = st.selectbox(
+                "Playback instrument", ["Piano", "Acoustic guitar"], label_visibility="collapsed"
+            )
+        with playback_col:
+            components.html(
+                render_scale_player_html(scale_result["notes"], "piano" if scale_instrument == "Piano" else "guitar"),
+                height=52,
+            )
         scale_chord_rows = build_scale_chord_rows(scale_result["rows"])
         st.subheader(scale_result["name"])
         st.dataframe(

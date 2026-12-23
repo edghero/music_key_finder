@@ -69,50 +69,7 @@
         const playbackStatus = document.getElementById("playback-status");
         const playChord = document.getElementById("play-chord");
         const clearNotes = document.getElementById("clear-notes");
-        let audioContext;
-        let audioOutput;
-
-        async function playNotes(midiNotes, duration) {
-            try {
-                if (!audioContext) {
-                    const AudioContext = window.AudioContext || window.webkitAudioContext;
-                    if (!AudioContext) {
-                        playbackStatus.textContent = "Audio playback is unavailable in this browser.";
-                        return;
-                    }
-                    audioContext = new AudioContext();
-                    audioOutput = audioContext.createDynamicsCompressor();
-                    audioOutput.connect(audioContext.destination);
-                }
-                if (audioContext.state !== "running") {
-                    await audioContext.resume();
-                }
-                playbackStatus.textContent = "";
-
-                const start = audioContext.currentTime;
-                const volume = 0.22 / Math.sqrt(midiNotes.length);
-                for (const midiNote of midiNotes) {
-                    const oscillator = audioContext.createOscillator();
-                    oscillator.type = "triangle";
-                    oscillator.frequency.value = 440 * 2 ** ((midiNote - 69) / 12);
-
-                    const envelope = audioContext.createGain();
-                    envelope.gain.setValueAtTime(0, start);
-                    envelope.gain.linearRampToValueAtTime(volume, start + 0.012);
-                    envelope.gain.exponentialRampToValueAtTime(0.001, start + duration);
-                    oscillator.connect(envelope);
-                    envelope.connect(audioOutput);
-                    oscillator.onended = () => {
-                        oscillator.disconnect();
-                        envelope.disconnect();
-                    };
-                    oscillator.start(start);
-                    oscillator.stop(start + duration);
-                }
-            } catch {
-                playbackStatus.textContent = "Audio couldn't play. Try selecting a note again.";
-            }
-        }
+        $audio_script
 
         function updateSelection() {
             for (const button of noteButtons) {
@@ -143,14 +100,14 @@
                 if (!selected.delete(pitch)) {
                     const midiNote = Number(button.dataset.midi);
                     selected.set(pitch, midiNote);
-                    playNotes([midiNote], 0.45);
+                    playNotes([midiNote], 0.45, playbackStatus);
                 }
                 updateSelection();
             });
         }
 
         playChord.addEventListener("click", () => {
-            playNotes([...selected.values()], 1.15);
+            playNotes([...selected.values()], 1.15, playbackStatus);
         });
 
         clearNotes.addEventListener("click", () => {

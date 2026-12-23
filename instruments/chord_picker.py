@@ -15,4 +15,5 @@ def render_chord_picker_html():
         fretboard=render_fretboard_html([], selectable=True),
         note_names=json.dumps(NOTE_NAMES),
         chord_index=json.dumps(build_chord_identification_index()),
+        audio_script=template_path.with_name("note_playback.js").read_text(encoding="utf-8"),
     )
