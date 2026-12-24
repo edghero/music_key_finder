@@ -1,1 +1,1 @@
-"""Core music theory helpers for Music Key Finder."""
+"""Core music theory helpers for Songwriter's Best Friend."""

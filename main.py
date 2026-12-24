@@ -124,7 +124,7 @@ def show_borrowed_chords(root, chords):
 
 
 def main():
-    print("Music Key Finder")
+    print("Songwriter's Best Friend")
     print("----------------")
 
     root = normalize_root(input("Enter a root note, like C, D, F#, or Bb: "))

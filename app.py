@@ -1,7 +1,7 @@
 import streamlit as st
 import streamlit.components.v1 as components
 
-from lyrics import analyze_lyrics, lyrics_to_dataframe
+from lyrics.workspace_ui import draft_text_area, render_lyrics_workspace
 from instruments.chord_picker import render_chord_picker_html
 from instruments.guitar import POSITION_COLORS, render_fretboard_html
 from instruments.piano import render_keyboard_html
@@ -85,68 +85,6 @@ def build_secondary_dominant_rows(scale, root):
         )
 
     return rows
-
-
-def render_lyrics_section():
-    st.subheader("Lyric Syllable & Prosody Analyzer")
-
-    default_lyrics = """Dando vueltas en la cama
-Con el aroma abrazado a mi piel
-Las sábanas preguntan
-Si repetiré lo mismo de ayer"""
-
-    input_col, options_col = st.columns([2, 1])
-    with input_col:
-        lyrics_text = st.text_area("Lyrics", value=default_lyrics, height=220)
-    with options_col:
-        language_choice = st.selectbox("Language", ["Auto", "Spanish", "English"], index=1)
-        show_word_details = st.toggle("Show word-level details", value=True)
-
-    language_map = {"Auto": None, "Spanish": "es", "English": "en"}
-    results = analyze_lyrics(lyrics_text, language=language_map[language_choice])
-    df = lyrics_to_dataframe(results)
-
-    if df.empty:
-        st.info("Enter at least one lyric line to analyze.")
-        return
-
-    metric_col_1, metric_col_2, metric_col_3 = st.columns(3)
-    with metric_col_1:
-        st.metric("Lines", len(results))
-    with metric_col_2:
-        st.metric("Total syllables", int(df["syllable_count"].sum()))
-    with metric_col_3:
-        st.metric("Average syllables / line", round(float(df["syllable_count"].mean()), 2))
-
-    st.dataframe(df, width="stretch", hide_index=True)
-
-    chart_data = df.set_index("text")[["syllable_count"]]
-    st.bar_chart(chart_data, horizontal=True)
-
-    if show_word_details:
-        for line in results:
-            title = f"Line {line['line_number']}: {line['text']}"
-            if line.get("section"):
-                title = f"{line['section']} - {title}"
-            with st.expander(title):
-                word_rows = []
-                for word in line["words"]:
-                    word_rows.append(
-                        {
-                            "word": word["word"],
-                            "syllables": "-".join(word["syllables"]),
-                            "syllable_count": word["syllable_count"],
-                            "stress_index": word["stress_index"],
-                            "method": word["method"],
-                            "confidence": word["confidence"],
-                        }
-                    )
-                st.dataframe(word_rows, width="stretch", hide_index=True)
-                if line.get("sinalefa_candidates"):
-                    st.caption(f"Sinalefa candidates: {line['sinalefa_candidates']}")
-
-    with st.expander("Structured output"):
-        st.json(results)
 
 
 def show_key_summary(root, mode, scale, chords, relative_key):
@@ -266,10 +204,11 @@ def render_songwriting_tools(chords, analysis, manual_keys, instrument):
 
 
 def render_progression_analysis():
-    text = st.text_area(
+    text = draft_text_area(
         "Chord progression",
-        value=DEFAULT_ANALYSIS_PROGRESSION,
-        key="analysis_chord_progression",
+        "analysis_chord_progression",
+        "saved_analysis_chord_progression",
+        DEFAULT_ANALYSIS_PROGRESSION,
         help="Separate chords with spaces, dashes, commas, or bar lines. Use chord symbols like Am, D7, Fmaj7, or C/E.",
         height=85,
         max_chars=512,
@@ -563,14 +502,14 @@ def render_chord_transitions(root, mode, scale, chords, romans):
 
 
 def main():
-    st.set_page_config(page_title="Music Key Finder", page_icon=":musical_score:", layout="wide")
+    st.set_page_config(page_title="Songwriter's Best Friend", page_icon=":musical_score:", layout="wide")
 
-    st.title("Music Key Finder")
+    st.title("Songwriter's Best Friend")
     st.caption("Explore music theory tools and lyric prosody analysis for songwriting.")
 
     section = st.radio("Workspace", ["Music", "Lyrics"], horizontal=True, label_visibility="collapsed")
     if section == "Lyrics":
-        render_lyrics_section()
+        render_lyrics_workspace(st.session_state.get("saved_analysis_chord_progression", DEFAULT_ANALYSIS_PROGRESSION))
         return
 
     input_col_1, input_col_2 = st.columns([1, 1])

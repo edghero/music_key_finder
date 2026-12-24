@@ -1,4 +1,4 @@
-# Music Key Finder
+# Songwriter's Best Friend
 
 A Streamlit music theory helper for exploring keys, scales, diatonic chords, progressions, tonicization, tritone substitutions, modal interchange, borrowed chords, and extended or altered chord colors.
 

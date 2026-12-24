@@ -29,12 +29,18 @@ function playNotes(midiNotes, duration, status, spacing = 0, instrument = "synth
 }
 
 async function playNoteGroups(groups, duration, status, spacing, instrument) {
+    const cues = groups.map((notes, index) => ({notes, offset: index * spacing, duration}));
+    const playback = await playTimedGroups(cues, status, instrument);
+    return playback?.duration ?? 0;
+}
+
+async function playTimedGroups(cues, status, instrument, signal) {
     try {
         if (!audioContext) {
             const AudioContext = window.AudioContext || window.webkitAudioContext;
             if (!AudioContext) {
                 status.textContent = "Audio playback is unavailable in this browser.";
-                return 0;
+                return null;
             }
             audioContext = new AudioContext();
             audioOutput = audioContext.createDynamicsCompressor();
@@ -43,45 +49,52 @@ async function playNoteGroups(groups, duration, status, spacing, instrument) {
         if (audioContext.state !== "running") {
             await audioContext.resume();
         }
+        if (signal?.aborted) return null;
         status.textContent = "";
 
         const startTime = audioContext.currentTime;
         const voice = INSTRUMENT_VOICES[instrument];
-        for (const [index, notes] of groups.entries()) {
-            const start = startTime + index * spacing;
+        for (const { notes, offset, duration } of cues) {
+            const start = startTime + offset;
             const volume = 0.22 / Math.sqrt(notes.length);
             for (const midiNote of notes) {
                 const frequency = 440 * 2 ** ((midiNote - 69) / 12);
-                scheduleNote(voice, frequency, volume, start, duration);
+                scheduleNote(voice, frequency, volume, start, duration, signal);
             }
         }
-        return (groups.length - 1) * spacing + duration;
+        return {
+            startTime,
+            duration: Math.max(0, ...cues.map(({offset, duration}) => offset + duration)),
+        };
     } catch {
-        status.textContent = "Audio couldn't play. Try again.";
-        return 0;
+        if (!signal?.aborted) status.textContent = "Audio couldn't play. Try again.";
+        return null;
     }
 }
 
-function scheduleNote(voice, frequency, volume, start, duration) {
+function scheduleNote(voice, frequency, volume, start, duration, signal) {
     for (const [ratio, strength, decay] of voice.partials) {
         const oscillator = audioContext.createOscillator();
         oscillator.type = voice.waveform;
         oscillator.frequency.value = frequency * ratio;
 
         const envelope = audioContext.createGain();
-        const attackEnd = start + voice.attack;
+        const attackEnd = start + Math.min(voice.attack, duration / 3);
         const peak = volume * strength;
         envelope.gain.setValueAtTime(0, start);
         envelope.gain.linearRampToValueAtTime(peak, attackEnd);
         if (decay) {
-            const releaseTime = start + duration - 0.06;
+            const releaseTime = start + duration - Math.min(0.06, duration / 2);
             const releaseLevel = Math.max(0.000001, peak * Math.exp(-(releaseTime - attackEnd) / decay));
             envelope.gain.exponentialRampToValueAtTime(releaseLevel, releaseTime);
         }
         envelope.gain.exponentialRampToValueAtTime(decay ? 0.000001 : 0.001, start + duration);
         oscillator.connect(envelope);
         envelope.connect(audioOutput);
+        const stop = () => oscillator.stop();
+        signal?.addEventListener("abort", stop, { once: true });
         oscillator.onended = () => {
+            signal?.removeEventListener("abort", stop);
             oscillator.disconnect();
             envelope.disconnect();
         };
