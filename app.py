@@ -9,7 +9,12 @@ from instruments.progression_player import render_progression_player_html
 from instruments.scale_player import render_scale_player_html
 from instruments.scale_positions import build_fretboard_positions
 from theory.chord_colors import build_chord_colors, build_color_example, chord_color_choices, describe_melody_note
-from theory.chord_transitions import TRANSITION_APPROACHES, build_chord_transition, build_custom_chord_transition
+from theory.chord_transitions import (
+    TRANSITION_APPROACHES,
+    build_chord_transition,
+    build_custom_chord_transition,
+    custom_transition_approaches,
+)
 from theory.chords import (
     MAJOR_CHORDS,
     MAJOR_ROMAN,
@@ -34,7 +39,6 @@ from theory.scales import (
     build_scale_finder_result,
     build_scale,
     choose_note_system,
-    get_note_index,
     get_relative_key,
     get_scale_mode_names,
 )
@@ -476,16 +480,21 @@ def render_transition_workspace(root, mode, chords, romans):
     with destination_col:
         destination = st.selectbox("Destination chord", list(destinations))
     index = destinations[destination]
-    approaches = TRANSITION_APPROACHES
-    if custom_chords and custom_chords[index].pitch == get_note_index(root):
-        approaches = ("Direct", "Dominant", "Tritone substitute")
+    key = Key(root, mode)
+    approaches = custom_transition_approaches(custom_chords[index], key) if custom_chords else TRANSITION_APPROACHES
     with approach_col:
         approach = st.selectbox("Approach", approaches)
     with instrument_col:
         instrument = st.selectbox("Playback instrument", ["Piano", "Acoustic guitar"], key="transition_instrument")
     if custom_chords:
-        example = build_custom_chord_transition(custom_chords, Key(root, mode), index, approach)
-        st.caption(f"Chord {index + 1} is the destination. A dominant or tritone approach adds a chord immediately before it.")
+        example = build_custom_chord_transition(custom_chords, key, index, approach)
+        added = len(example["chords"]) - len(custom_chords)
+        target = custom_chords[index].symbol
+        if added:
+            chords_label = "chord" if added == 1 else "chords"
+            st.caption(f"This approach adds {added} {chords_label} before {target}, chord {index + 1} in your progression.")
+        else:
+            st.caption(f"Listen to your progression as written, with {target} as the destination at chord {index + 1}.")
     else:
         example = build_chord_transition(root, mode, chords, romans, index, approach)
     components.html(
