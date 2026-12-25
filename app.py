@@ -10,10 +10,9 @@ from instruments.scale_player import render_scale_player_html
 from instruments.scale_positions import build_fretboard_positions
 from theory.chord_colors import build_chord_colors, build_color_example, chord_color_choices, describe_melody_note
 from theory.chord_transitions import (
-    TRANSITION_APPROACHES,
     build_chord_transition,
     build_custom_chord_transition,
-    custom_transition_approaches,
+    transition_approaches,
 )
 from theory.chords import (
     MAJOR_CHORDS,
@@ -481,7 +480,8 @@ def render_transition_workspace(root, mode, chords, romans):
         destination = st.selectbox("Destination chord", list(destinations))
     index = destinations[destination]
     key = Key(root, mode)
-    approaches = custom_transition_approaches(custom_chords[index], key) if custom_chords else TRANSITION_APPROACHES
+    destination_chords = custom_chords if custom_chords else parse_progression(" ".join(chords))
+    approaches = transition_approaches(destination_chords[index], key)
     with approach_col:
         approach = st.selectbox("Approach", approaches)
     with instrument_col:

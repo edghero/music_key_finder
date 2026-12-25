@@ -8,9 +8,10 @@ TRANSITION_APPROACHES = ("Direct", "Secondary dominant", "Tritone substitute")
 PLAGAL_APPROACHES = ("Major plagal (IV)", "Minor plagal (iv)")
 
 
-def custom_transition_approaches(target, key):
-    dominant = "Dominant" if target.pitch == get_note_index(key.root) else "Secondary dominant"
-    approaches = ("Direct", dominant, "Tritone substitute")
+def transition_approaches(target, key):
+    approaches = TRANSITION_APPROACHES
+    if target.pitch == get_note_index(key.root):
+        approaches = ("Direct", "Dominant", "Tritone substitute")
     if target.triad_quality in ("Major", "Minor"):
         approaches += ("Leading-tone diminished", *PLAGAL_APPROACHES)
         if target.triad_quality == "Minor":
